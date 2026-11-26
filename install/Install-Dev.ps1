@@ -39,9 +39,9 @@ if (-not $SteamVRRuntime) {
 
 $RepoRoot   = Split-Path -Parent $PSScriptRoot
 $Artifacts  = Join-Path $RepoRoot "bin\artifacts\Release"
-$DriverSrc  = Join-Path $RepoRoot "bin\driver_01spacecalibrator"
+$DriverSrc  = Join-Path $RepoRoot "bin\01spacecalibrator"
 $OverlayDst = Join-Path $env:LOCALAPPDATA "SpaceCalibrator"
-$DriverDst  = Join-Path $SteamVRRuntime "drivers\driver_01spacecalibrator"
+$DriverDst  = Join-Path $SteamVRRuntime "drivers\01spacecalibrator"
 
 $OverlayFiles = @(
     "SpaceCalibrator.exe",
@@ -50,7 +50,7 @@ $OverlayFiles = @(
     "icon.png",
     "taskbar_icon.png",
     "LICENSE",
-    "README"
+    "NOTICE"
 )
 
 function Assert-FileExists($Path, $Description) {
@@ -80,7 +80,7 @@ function Install-Overlay {
     Push-Location $OverlayDst
     try {
         $proc = Start-Process -FilePath $exe -ArgumentList "-installmanifest" -Wait -NoNewWindow -PassThru
-        if ($proc.ExitCode -ne 0 -and $proc.ExitCode -ne -2) {
+        if ($proc.ExitCode -ne 0) {
             Write-Warning "SpaceCalibrator.exe -installmanifest exited with code $($proc.ExitCode). Is SteamVR running?"
         }
     } finally {
@@ -107,21 +107,6 @@ function Install-Driver {
     foreach ($f in $driverFiles) {
         New-Item -ItemType Directory -Path $f.Dst -Force | Out-Null
         Copy-Item $f.Src $f.Dst -Force
-    }
-
-    # Register the external driver path with SteamVR if not already present.
-    $vrpathreg = Join-Path $SteamVRRuntime "bin\win64\vrpathreg.exe"
-    if (Test-Path $vrpathreg) {
-        Write-Host "Ensuring driver is registered with vrpathreg..." -ForegroundColor Cyan
-        & $vrpathreg finddriver 01spacecalibrator 2>&1 | Out-Null
-        if ($LASTEXITCODE -eq 1) {
-            & $vrpathreg adddriver "$DriverDst\" 2>&1 | Out-Null
-            Write-Host "Driver registered with vrpathreg." -ForegroundColor Green
-        } else {
-            Write-Host "Driver already registered with vrpathreg." -ForegroundColor DarkGray
-        }
-    } else {
-        Write-Warning "vrpathreg.exe not found at $vrpathreg - skipping driver path registration."
     }
 
     Write-Host "Driver installed." -ForegroundColor Green

@@ -165,6 +165,8 @@ void ServerTrackedDeviceProvider::ApplyTransform(DeviceTransform& device, vr::Dr
 
 void ServerTrackedDeviceProvider::SetDeviceTransform(const protocol::SetDeviceTransform& newTransform)
 {
+	std::lock_guard<std::mutex> lock(stateMutex);
+
 	if (newTransform.openVRID >= vr::k_unMaxTrackedDeviceCount)
 		return;
 
@@ -194,6 +196,8 @@ void ServerTrackedDeviceProvider::SetDeviceTransform(const protocol::SetDeviceTr
 
 bool ServerTrackedDeviceProvider::HandleDevicePoseUpdated(uint32_t openVRID, vr::DriverPose_t &pose)
 {
+	std::lock_guard<std::mutex> lock(stateMutex);
+
 	if (openVRID >= vr::k_unMaxTrackedDeviceCount)
 		return true;
 
@@ -233,6 +237,8 @@ bool ServerTrackedDeviceProvider::HandleDevicePoseUpdated(uint32_t openVRID, vr:
 }
 
 void ServerTrackedDeviceProvider::HandleApplyRandomOffset() {
+	std::lock_guard<std::mutex> lock(stateMutex);
+
 	std::random_device gen;
 	std::uniform_real_distribution<double> d(-1, 1);
 	auto init = Eigen::Vector3d(d(gen), d(gen), d(gen));

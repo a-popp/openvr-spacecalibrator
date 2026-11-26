@@ -3,6 +3,8 @@
 #include "CalibrationMetrics.h"
 #include "Protocol.h"
 
+#include <limits>
+
 namespace {
 
 	inline Eigen::Matrix3d quaternionRotateMatrix(const vr::HmdQuaternion_t& quat) {
@@ -14,6 +16,22 @@ namespace {
 		bool valid;
 		Eigen::Vector3d ref, target;
 	};
+
+	size_t CountValidSamples(const std::deque<Sample>& samples)
+	{
+		size_t count = 0;
+		for (const auto& sample : samples) {
+			if (sample.valid) ++count;
+		}
+		return count;
+	}
+
+	Eigen::AffineCompact3d InvalidCalibrationTransform()
+	{
+		Eigen::AffineCompact3d invalid;
+		invalid.matrix().setConstant(std::numeric_limits<double>::quiet_NaN());
+		return invalid;
+	}
 
 	Eigen::Vector3d AxisFromRotationMatrix3(Eigen::Matrix3d rot)
 	{
@@ -91,6 +109,10 @@ std::vector<bool> CalibrationCalc::DetectOutliers() const {
 				deltas.push_back(delta);
 			}
 		}
+	}
+
+	if (deltas.empty()) {
+		return std::vector<bool>(m_samples.size(), true);
 	}
 
 	// Kabsch algorithm
@@ -176,6 +198,10 @@ Eigen::Vector3d CalibrationCalc::CalibrateRotation(const bool ignoreOutliers) co
 	//snprintf(buf, sizeof buf, "Got %zd samples with %zd delta samples\n", m_samples.size(), deltas.size());
 	//CalCtx.Log(buf);
 
+	if (deltas.empty()) {
+		return Eigen::Vector3d::Constant(std::numeric_limits<double>::quiet_NaN());
+	}
+
 	// Kabsch algorithm
 
 	// Initialize 2D points and centroids
@@ -251,6 +277,10 @@ Eigen::Vector3d CalibrationCalc::CalibrateTranslation(const Eigen::Matrix3d &rot
 		}
 	}
 
+	if (deltas.empty()) {
+		return Eigen::Vector3d::Constant(std::numeric_limits<double>::quiet_NaN());
+	}
+
 	Eigen::VectorXd constants(deltas.size() * 3);
 	Eigen::MatrixXd coefficients(deltas.size() * 3, 3);
 
@@ -272,11 +302,6 @@ Eigen::Vector3d CalibrationCalc::CalibrateTranslation(const Eigen::Matrix3d &rot
 	return trans;
 }
 
-void CalibrationCalc::CalibrateScaleOffset(const Eigen::Matrix3d& rotation, Eigen::Vector3d* out_scaleOffset, float* out_scaleFactor) const {
-	// @TODO: figure out where the target and ref
-}
-
-
 namespace {
 	Pose ApplyTransform(const Pose& originalPose, const Eigen::AffineCompact3d& transform) {
 		Pose pose(originalPose);
@@ -294,9 +319,20 @@ namespace {
 }
 
 Eigen::AffineCompact3d CalibrationCalc::ComputeCalibration(const bool ignoreOutliers) const {
+	if (CountValidSamples(m_samples) < 2) {
+		return InvalidCalibrationTransform();
+	}
+
 	Eigen::Vector3d rotation = CalibrateRotation(ignoreOutliers);
+	if (!rotation.allFinite()) {
+		return InvalidCalibrationTransform();
+	}
+
 	Eigen::Matrix3d rotationMat = quaternionRotateMatrix(VRRotationQuat(rotation));
 	Eigen::Vector3d translation = CalibrateTranslation(rotationMat);
+	if (!translation.allFinite()) {
+		return InvalidCalibrationTransform();
+	}
 	
 	Eigen::AffineCompact3d rot(rotationMat);
 	Eigen::Translation3d trans(translation);
@@ -325,6 +361,10 @@ double CalibrationCalc::RetargetingErrorRMS(
 		double error = (updatedPose.trans - hmdPoseSpace).squaredNorm();
 		errorAccum += error;
 		sampleCount++;
+	}
+
+	if (sampleCount == 0) {
+		return std::numeric_limits<double>::infinity();
 	}
 
 	return sqrt(errorAccum / sampleCount);
@@ -409,6 +449,10 @@ Eigen::Vector3d CalibrationCalc::ComputeRefToTargetOffset(const Eigen::AffineCom
 		sampleCount++;
 	}
 
+	if (sampleCount == 0) {
+		return Eigen::Vector3d::Constant(std::numeric_limits<double>::infinity());
+	}
+
 	accum /= sampleCount;
 
 	return accum;
@@ -443,6 +487,10 @@ Eigen::Vector4d CalibrationCalc::ComputeAxisVariance(
 
 		points.push_back(point);
 	}
+	if (points.empty()) {
+		return Eigen::Vector4d::Zero();
+	}
+
 	mean /= (double) points.size();
 
 	// Compute covariance matrix
@@ -466,7 +514,16 @@ Eigen::Vector4d CalibrationCalc::ComputeAxisVariance(
 [[nodiscard]] bool CalibrationCalc::ValidateCalibration(const Eigen::AffineCompact3d &calibration, double *error, Eigen::Vector3d *posOffsetV) {
 	bool ok = true;
 
+	if (!calibration.matrix().allFinite()) {
+		if (error) *error = std::numeric_limits<double>::infinity();
+		return false;
+	}
+
 	const auto posOffset = ComputeRefToTargetOffset(calibration);
+	if (!posOffset.allFinite()) {
+		if (error) *error = std::numeric_limits<double>::infinity();
+		return false;
+	}
 
 	if (posOffsetV) *posOffsetV = posOffset;
 
@@ -477,7 +534,7 @@ Eigen::Vector4d CalibrationCalc::ComputeAxisVariance(
 	double rmsError = RetargetingErrorRMS(posOffset, calibration);
 	//snprintf(buf, sizeof buf, "Position error (RMS): %.3f\n", rmsError);
 	//CalCtx.Log(buf);
-	if (rmsError > 0.1) ok = false;
+	if (!std::isfinite(rmsError) || rmsError > 0.1) ok = false;
 
 	if (error) *error = rmsError;
 
@@ -587,6 +644,10 @@ Eigen::AffineCompact3d CalibrationCalc::EstimateRefToTargetPose(const Eigen::Aff
  * This computation can be performed even when the devices are not moving.
  */
 bool CalibrationCalc::CalibrateByRelPose(Eigen::AffineCompact3d &out) const {
+	if (CountValidSamples(m_samples) == 0) {
+		return false;
+	}
+
 	// R * S * T^-1 = C
 	out = PoseAverager::AverageFor(m_samples, [&](const auto& sample) {
 		return Eigen::AffineCompact3d(sample.ref.ToAffine() * m_refToTargetPose * sample.target.ToAffine().inverse());
@@ -614,6 +675,10 @@ bool CalibrationCalc::ComputeOneshot(const bool ignoreOutliers) {
 }
 
 void CalibrationCalc::ComputeInstantOffset() {
+	if (m_samples.empty()) {
+		return;
+	}
+
 	const auto &latestSample = m_samples.back();
 
 	// Apply transformation
@@ -628,6 +693,11 @@ void CalibrationCalc::ComputeInstantOffset() {
 
 bool CalibrationCalc::ComputeIncremental(bool &lerp, double threshold, double relPoseMaxError, const bool ignoreOutliers) {
 	Metrics::RecordTimestamp();
+	lerp = m_isValid;
+
+	if (CountValidSamples(m_samples) == 0) {
+		return false;
+	}
 
 	if (lockRelativePosition) {
 		Eigen::AffineCompact3d byRelPose;
@@ -736,7 +806,6 @@ bool CalibrationCalc::ComputeIncremental(bool &lerp, double threshold, double re
 	}
 
 	if (newCalibrationValid) {
-		lerp = m_isValid;
 		m_relativePosCalibrated = m_relativePosCalibrated || newError < 0.005;
 		if (!m_isValid) {
 			CalCtx.Log("Applying initial transformation...");

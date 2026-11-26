@@ -1,4 +1,4 @@
-cmake_minimum_required (VERSION 3.10)
+cmake_minimum_required (VERSION 3.24)
 
 project(SpaceCalibratorOverlay)
 message("SpaceCalibrator - Overlay")
@@ -130,7 +130,7 @@ add_custom_command(
     TARGET SpaceCalibratorOverlay POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy
     ${CMAKE_SOURCE_DIR}/NOTICE
-    ${CMAKE_BINARY_DIR}/artifacts/$<CONFIG>/README
+    ${CMAKE_BINARY_DIR}/artifacts/$<CONFIG>/NOTICE
 )
 
 # Copy openvr_api.dll

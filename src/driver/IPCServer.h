@@ -6,16 +6,24 @@
 #include <thread>
 #include <set>
 #include <mutex>
+#include <string>
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
-class ServerTrackedDeviceProvider;
+class IIPCDriver
+{
+public:
+	virtual ~IIPCDriver() = default;
+	virtual void SetDeviceTransform(const protocol::SetDeviceTransform &newTransform) = 0;
+	virtual void HandleApplyRandomOffset() = 0;
+	virtual void HandleSetAlignmentSpeedParams(const protocol::AlignmentSpeedParams params) = 0;
+};
 
 class IPCServer
 {
 public:
-	IPCServer(ServerTrackedDeviceProvider *driver) : driver(driver) { }
+	IPCServer(IIPCDriver *driver, std::string pipeName = OPENVR_SPACECALIBRATOR_PIPE_NAME) : driver(driver), pipeName(std::move(pipeName)) { }
 	~IPCServer();
 
 	void Run();
@@ -38,7 +46,7 @@ private:
 	void ClosePipeInstance(PipeInstance *pipeInst);
 
 	static void RunThread(IPCServer *_this);
-	static BOOL CreateAndConnectInstance(LPOVERLAPPED overlap, HANDLE &pipe);
+	static BOOL CreateAndConnectInstance(LPOVERLAPPED overlap, HANDLE &pipe, const std::string &pipeName);
 	static void WINAPI CompletedReadCallback(DWORD err, DWORD bytesRead, LPOVERLAPPED overlap);
 	static void WINAPI CompletedWriteCallback(DWORD err, DWORD bytesWritten, LPOVERLAPPED overlap);
 
@@ -50,5 +58,6 @@ private:
 	std::set<PipeInstance *> pipes;
 	HANDLE connectEvent;
 
-	ServerTrackedDeviceProvider *driver;
+	IIPCDriver *driver;
+	std::string pipeName;
 };

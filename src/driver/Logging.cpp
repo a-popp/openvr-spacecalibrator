@@ -2,7 +2,7 @@
 #include "Logging.h"
 #include <chrono>
 
-FILE *LogFile;
+FILE *LogFile = stderr;
 
 void OpenLogFile()
 {

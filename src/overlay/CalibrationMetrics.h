@@ -30,7 +30,13 @@ namespace Metrics {
 		const std::pair<double, T>& operator[](int index) const { return Data[index]; }
 
 		const T& last() const {
-			static const T fallback;
+			static const T fallback = [] {
+				T value{};
+				if constexpr (requires { value.setZero(); }) {
+					value.setZero();
+				}
+				return value;
+			}();
 			return Data.size() > 0 ? Data.back().second : fallback;
 		}
 

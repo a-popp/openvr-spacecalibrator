@@ -1,4 +1,4 @@
-﻿#include "stdafx.h"
+#include "stdafx.h"
 #include "Calibration.h"
 #include "Configuration.h"
 #include "EmbeddedFiles.h"
@@ -47,22 +47,6 @@ void CreateConsole()
 		freopen_s(&file, "CONOUT$", "w", stderr);
 		created = true;
 	}
-}
-
-std::string GetRegistryString(const HKEY hKeyGroup, const char* szRegistryKey, const char* szRegistryPropKey) noexcept {
-	DWORD dwType = REG_SZ;
-	HKEY hKey = 0;
-	// 4 KiB string buffer
-	char buffer[4 * 1024] = {};
-	DWORD bufferSize = sizeof(buffer);
-	LSTATUS lResult = RegOpenKeyExA(hKeyGroup, szRegistryKey, 0, KEY_QUERY_VALUE, &hKey);
-	if (lResult == ERROR_SUCCESS) {
-		lResult = RegQueryValueExA(hKey, szRegistryPropKey, NULL, &dwType, (LPBYTE)&buffer, &bufferSize);
-		if (lResult == ERROR_SUCCESS) {
-			return buffer;
-		}
-	}
-	return "";
 }
 
 //#define DEBUG_LOGS
@@ -348,9 +332,9 @@ void RunLoop() {
 				auto textInfo = ImGui::GetInputTextState(id);
 
 				if (textInfo != nullptr) {
-					textBuf[0] = 0;
-					int len = WideCharToMultiByte(CP_UTF8, 0, (LPCWCH)textInfo->TextA.Data, textInfo->TextA.Size, textBuf, sizeof(textBuf), nullptr, nullptr);
-					textBuf[std::min(static_cast<size_t>(len), sizeof(textBuf) - 1)] = 0;
+					const int len = std::min(textInfo->CurLenA, static_cast<int>(sizeof(textBuf)) - 1);
+					memcpy(textBuf, textInfo->TextA.Data, len);
+					textBuf[len] = 0;
 
 					uint32_t unFlags = 0; // EKeyboardFlags 
 
@@ -387,11 +371,15 @@ void RunLoop() {
 
 					int id = ImGui::GetActiveID();
 					auto textInfo = ImGui::GetInputTextState(id);
-					int bufSize = MultiByteToWideChar(CP_UTF8, 0, textBuf, -1, nullptr, 0);
-					textInfo->TextA.resize(bufSize);
-					MultiByteToWideChar(CP_UTF8, 0, textBuf, -1, (LPWSTR)textInfo->TextA.Data, bufSize);
-					textInfo->CurLenA = bufSize;
-					textInfo->CurLenA = WideCharToMultiByte(CP_UTF8, 0, (LPCWCH)textInfo->TextA.Data, textInfo->TextA.Size, nullptr, 0, nullptr, nullptr);
+					if (textInfo != nullptr) {
+						const int len = static_cast<int>(strnlen(textBuf, sizeof(textBuf)));
+						const int copyLen = std::min(len, textInfo->BufCapacityA - 1);
+						textInfo->TextA.resize(copyLen + 1);
+						memcpy(textInfo->TextA.Data, textBuf, copyLen);
+						textInfo->TextA[copyLen] = 0;
+						textInfo->CurLenA = copyLen;
+						textInfo->CursorClamp();
+					}
 					
 					keyboardJustClosed = true;
 					break;
@@ -531,11 +519,30 @@ void VerifySetupCorrect() {
 	removeLegacyManifest(LEGACY_STEAM_OPENVR_APPLICATION_KEY);
 }
 
+static void InitializeExecutableDirectory()
+{
+	wchar_t exePath[MAX_PATH] = {};
+	DWORD len = GetModuleFileNameW(nullptr, exePath, MAX_PATH);
+	if (len > 0 && len < MAX_PATH) {
+		wchar_t* lastSlash = wcsrchr(exePath, L'\\');
+		if (lastSlash)
+			*lastSlash = L'\0';
+
+		int utf8Len = WideCharToMultiByte(CP_UTF8, 0, exePath, -1, nullptr, 0, nullptr, nullptr);
+		if (utf8Len > 0 && utf8Len <= MAX_PATH) {
+			WideCharToMultiByte(CP_UTF8, 0, exePath, -1, cwd, MAX_PATH, nullptr, nullptr);
+			return;
+		}
+	}
+
+	if (_getcwd(cwd, MAX_PATH) == nullptr) {
+		cwd[0] = 0;
+	}
+}
+
 int APIENTRY wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, _In_ LPWSTR lpCmdLine, _In_ int nCmdShow)
 {
-	if (_getcwd(cwd, MAX_PATH) == nullptr) {
-		// @TODO: Handle Invalid working dir case. Should never happen but you never know 
-	}
+	InitializeExecutableDirectory();
 	HandleCommandLine(lpCmdLine);
 
 #ifdef DEBUG_LOGS
@@ -647,10 +654,14 @@ static void HandleCommandLine(LPWSTR lpCmdLine)
 			}
 			else
 			{
-				vr::VRApplications()->SetApplicationAutoLaunch(OPENVR_APPLICATION_KEY, true);
+				vrAppErr = vr::VRApplications()->SetApplicationAutoLaunch(OPENVR_APPLICATION_KEY, true);
+				if (vrAppErr != vr::VRApplicationError_None)
+				{
+					fprintf(stderr, "Failed to enable auto-launch: %s\n", vr::VRApplications()->GetApplicationsErrorNameFromEnum(vrAppErr));
+				}
 			}
 			vr::VR_Shutdown();
-			exit(-2);
+			exit(vrAppErr == vr::VRApplicationError_None ? 0 : -2);
 		}
 		fprintf(stderr, "Failed to initialize OpenVR: %s\n", vr::VR_GetVRInitErrorAsEnglishDescription(vrErr));
 		vr::VR_Shutdown();

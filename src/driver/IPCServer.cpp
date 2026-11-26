@@ -83,11 +83,11 @@ void IPCServer::RunThread(IPCServer *_this)
 		return;
 	}
 
-	OVERLAPPED connectOverlap;
+	OVERLAPPED connectOverlap = {};
 	connectOverlap.hEvent = connectEvent;
 
 	HANDLE nextPipe;
-	BOOL connectPending = CreateAndConnectInstance(&connectOverlap, nextPipe);
+	BOOL connectPending = CreateAndConnectInstance(&connectOverlap, nextPipe, _this->pipeName);
 
 	while (!_this->stop)
 	{
@@ -120,7 +120,7 @@ void IPCServer::RunThread(IPCServer *_this)
 			auto pipeInst = _this->CreatePipeInstance(nextPipe);
 			CompletedWriteCallback(0, sizeof protocol::Response, (LPOVERLAPPED) pipeInst);
 
-			connectPending = CreateAndConnectInstance(&connectOverlap, nextPipe);
+			connectPending = CreateAndConnectInstance(&connectOverlap, nextPipe, _this->pipeName);
 		}
 		else if (wait != WAIT_IO_COMPLETION)
 		{
@@ -135,10 +135,10 @@ void IPCServer::RunThread(IPCServer *_this)
 	}
 }
 
-BOOL IPCServer::CreateAndConnectInstance(LPOVERLAPPED overlap, HANDLE &pipe)
+BOOL IPCServer::CreateAndConnectInstance(LPOVERLAPPED overlap, HANDLE &pipe, const std::string &pipeName)
 {
-	pipe = CreateNamedPipe(
-		TEXT(OPENVR_SPACECALIBRATOR_PIPE_NAME),
+	pipe = CreateNamedPipeA(
+		pipeName.c_str(),
 		PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED,
 		PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT,
 		PIPE_UNLIMITED_INSTANCES,
@@ -178,7 +178,7 @@ void IPCServer::CompletedReadCallback(DWORD err, DWORD bytesRead, LPOVERLAPPED o
 	PipeInstance *pipeInst = (PipeInstance *) overlap;
 	BOOL success = FALSE;
 
-	if (err == 0 && bytesRead > 0)
+	if (err == 0 && bytesRead == sizeof pipeInst->request)
 	{
 		pipeInst->server->HandleRequest(pipeInst->request, pipeInst->response);
 		success = WriteFileEx(

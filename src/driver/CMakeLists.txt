@@ -1,4 +1,4 @@
-cmake_minimum_required (VERSION 3.10)
+cmake_minimum_required (VERSION 3.24)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -99,7 +99,7 @@ foreach(SOURCE IN ITEMS ${SOURCES_API})
     source_group("${GROUP_PATH}" FILES "${SOURCE}")
 endforeach()
 
-set(CMAKE_RUNTIME_OUTPUT_DIRECTORY $<1:${CMAKE_BINARY_DIR}/${DRIVER_NAME}/bin/${ARCH_TARGET}>)
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY $<1:${CMAKE_BINARY_DIR}/${TARGET_NAME}/bin/${ARCH_TARGET}>)
 
 add_library(SpaceCalibratorDriver SHARED ${SOURCES_API} ${SOURCES_HEADERS})
 GroupSourcesByFolder(SpaceCalibratorDriver)
@@ -130,6 +130,6 @@ add_custom_command(
     TARGET SpaceCalibratorDriver
     PRE_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
-    ${CMAKE_SOURCE_DIR}/${DRIVER_NAME}
-    ${CMAKE_BINARY_DIR}/${DRIVER_NAME}
+    ${CMAKE_SOURCE_DIR}/${TARGET_NAME}
+    ${CMAKE_BINARY_DIR}/${TARGET_NAME}
 )

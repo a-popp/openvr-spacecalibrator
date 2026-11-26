@@ -10,8 +10,10 @@
 
 #include <openvr_driver.h>
 
+#include <mutex>
 
-class ServerTrackedDeviceProvider : public vr::IServerTrackedDeviceProvider
+
+class ServerTrackedDeviceProvider : public vr::IServerTrackedDeviceProvider, public IIPCDriver
 {
 public:
 	////// Start vr::IServerTrackedDeviceProvider functions
@@ -46,6 +48,7 @@ public:
 	bool HandleDevicePoseUpdated(uint32_t openVRID, vr::DriverPose_t &pose);
 	void HandleApplyRandomOffset();
 	void HandleSetAlignmentSpeedParams(const protocol::AlignmentSpeedParams params) {
+		std::lock_guard<std::mutex> lock(stateMutex);
 		alignmentSpeedParams = params;
 	}
 
@@ -74,6 +77,7 @@ private:
 	Eigen::Quaterniond debugRotation;
 
 	protocol::AlignmentSpeedParams alignmentSpeedParams;
+	mutable std::mutex stateMutex;
 
 	DeltaSize GetTransformDeltaSize(
 		DeltaSize prior_delta,

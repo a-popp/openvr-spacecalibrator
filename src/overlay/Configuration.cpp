@@ -87,7 +87,7 @@ static void LoadAlignmentParams(CalibrationContext& ctx, picojson::value& value)
 	VisitAlignmentParams(ctx, [&](auto name, auto& param) {
 		const picojson::value& node = obj[name];
 		if (node.is<double>()) {
-			param = (float)node.get<double>();
+			param = node.get<double>();
 		}
 	});
 }
@@ -102,7 +102,7 @@ static picojson::object SaveAlignmentParams(CalibrationContext& ctx) {
 	return obj;
 }
 
-static void ParseProfile(CalibrationContext &ctx, std::istream &stream)
+void ParseProfile(CalibrationContext &ctx, std::istream &stream)
 {
 	picojson::value v;
 	std::string err = picojson::parse(v, stream);
@@ -166,8 +166,6 @@ static void ParseProfile(CalibrationContext &ctx, std::istream &stream)
 	}
 	if (obj["jitter_threshold"].is<double>()) {
 		ctx.jitterThreshold = ((float) obj["jitter_threshold"].get<double>());
-	} else {
-		ctx.jitterThreshold = 0.1f;
 	}
 	if (obj["max_relative_error_threshold"].is<double>()) {
 		ctx.maxRelativeErrorThreshold = ((float) obj["max_relative_error_threshold"].get<double>());
@@ -260,7 +258,7 @@ static void WriteStandby(StandbyDevice& device, picojson::value& value) {
 }
 
 
-static void WriteProfile(CalibrationContext &ctx, std::ostream &out)
+void WriteProfile(CalibrationContext &ctx, std::ostream &out)
 {
 	if (!ctx.validProfile) {
 		return;

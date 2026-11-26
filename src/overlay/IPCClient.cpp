@@ -3,6 +3,19 @@
 
 #include <string>
 
+namespace {
+	constexpr DWORD PipeOperationTimeoutMs = 2000;
+
+	struct EventHandle
+	{
+		HANDLE handle = nullptr;
+		EventHandle() : handle(CreateEventA(nullptr, TRUE, FALSE, nullptr)) { }
+		~EventHandle() { if (handle) CloseHandle(handle); }
+		EventHandle(const EventHandle&) = delete;
+		EventHandle& operator=(const EventHandle&) = delete;
+	};
+}
+
 std::string WStringToString(const std::wstring& wstr)
 {
 	int size_needed = WideCharToMultiByte(CP_UTF8, 0, &wstr[0], (int)wstr.size(), nullptr, 0, nullptr, nullptr);
@@ -23,6 +36,32 @@ static std::string LastErrorString(DWORD lastError)
 	return WStringToString(message);
 }
 
+static std::runtime_error PipeError(const char* operation, DWORD lastError)
+{
+	return std::runtime_error(
+		std::string(operation) + ". Error " + std::to_string(lastError) + ": " + LastErrorString(lastError)
+	);
+}
+
+static void FinishOverlappedOperation(HANDLE pipe, OVERLAPPED& overlapped, DWORD& bytes, const char* operation)
+{
+	DWORD wait = WaitForSingleObject(overlapped.hEvent, PipeOperationTimeoutMs);
+	if (wait == WAIT_TIMEOUT)
+	{
+		CancelIoEx(pipe, &overlapped);
+		WaitForSingleObject(overlapped.hEvent, PipeOperationTimeoutMs);
+		throw std::runtime_error(std::string(operation) + " timed out");
+	}
+	if (wait != WAIT_OBJECT_0)
+	{
+		throw PipeError(operation, GetLastError());
+	}
+	if (!GetOverlappedResult(pipe, &overlapped, &bytes, FALSE))
+	{
+		throw PipeError(operation, GetLastError());
+	}
+}
+
 IPCClient::~IPCClient()
 {
 	if (pipe && pipe != INVALID_HANDLE_VALUE)
@@ -31,10 +70,20 @@ IPCClient::~IPCClient()
 
 void IPCClient::Connect()
 {
-	LPCTSTR pipeName = TEXT(OPENVR_SPACECALIBRATOR_PIPE_NAME);
+	for (int attempt = 0; attempt < 20 && pipe == INVALID_HANDLE_VALUE; ++attempt)
+	{
+		WaitNamedPipeA(pipeName.c_str(), 100);
+		pipe = CreateFileA(pipeName.c_str(), GENERIC_READ | GENERIC_WRITE, 0, 0, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, 0);
+		if (pipe != INVALID_HANDLE_VALUE)
+			break;
 
-	WaitNamedPipe(pipeName, 1000);
-	pipe = CreateFile(pipeName, GENERIC_READ | GENERIC_WRITE, 0, 0, OPEN_EXISTING, 0, 0);
+		DWORD lastError = GetLastError();
+		if (lastError != ERROR_FILE_NOT_FOUND && lastError != ERROR_PIPE_BUSY)
+		{
+			throw PipeError("Error opening IPC pipe", lastError);
+		}
+		Sleep(25);
+	}
 
 	if (pipe == INVALID_HANDLE_VALUE)
 	{
@@ -69,28 +118,49 @@ protocol::Response IPCClient::SendBlocking(const protocol::Request &request)
 
 void IPCClient::Send(const protocol::Request &request)
 {
-	DWORD bytesWritten;
-	BOOL success = WriteFile(pipe, &request, sizeof request, &bytesWritten, 0);
+	EventHandle event;
+	if (!event.handle)
+		throw PipeError("Error creating IPC event", GetLastError());
+
+	OVERLAPPED overlapped = {};
+	overlapped.hEvent = event.handle;
+
+	DWORD bytesWritten = 0;
+	BOOL success = WriteFile(pipe, &request, sizeof request, &bytesWritten, &overlapped);
 	if (!success)
 	{
 		DWORD lastError = GetLastError();
-		throw std::runtime_error("Error writing IPC request. Error " + std::to_string(lastError) + ": " + LastErrorString(lastError));
+		if (lastError != ERROR_IO_PENDING)
+			throw PipeError("Error writing IPC request", lastError);
+
+		FinishOverlappedOperation(pipe, overlapped, bytesWritten, "Error writing IPC request");
+	}
+
+	if (bytesWritten != sizeof request)
+	{
+		throw std::runtime_error("Invalid IPC request write. Error SIZE_MISMATCH, wrote size " + std::to_string(bytesWritten));
 	}
 }
 
 protocol::Response IPCClient::Receive()
 {
 	protocol::Response response(protocol::ResponseInvalid);
-	DWORD bytesRead;
+	EventHandle event;
+	if (!event.handle)
+		throw PipeError("Error creating IPC event", GetLastError());
 
-	BOOL success = ReadFile(pipe, &response, sizeof response, &bytesRead, 0);
+	OVERLAPPED overlapped = {};
+	overlapped.hEvent = event.handle;
+
+	DWORD bytesRead = 0;
+	BOOL success = ReadFile(pipe, &response, sizeof response, &bytesRead, &overlapped);
 	if (!success)
 	{
 		DWORD lastError = GetLastError();
-		if (lastError != ERROR_MORE_DATA)
-		{
-			throw std::runtime_error("Error reading IPC response. Error " + std::to_string(lastError) + ": " + LastErrorString(lastError));
-		}
+		if (lastError != ERROR_IO_PENDING)
+			throw PipeError("Error reading IPC response", lastError);
+
+		FinishOverlappedOperation(pipe, overlapped, bytesRead, "Error reading IPC response");
 	}
 
 	if (bytesRead != sizeof response)

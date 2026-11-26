@@ -339,7 +339,7 @@ void CCal_DrawSettings() {
 			// Playspace offset
 			ImVec2 panel_size_inner{ panel_size.x - 11 * 2, 0 };
 			ImGui::BeginGroupPanel("Playspace scale", panel_size_inner);
-			DrawVectorElement("cc_playspace_scale", "PLayspace Scale", &CalCtx.calibratedScale, 1, " 1 ");
+			DrawVectorElement("cc_playspace_scale", "Playspace Scale", &CalCtx.calibratedScale, 1, " 1 ");
 			ImGui::EndGroupPanel();
 		}
 
@@ -378,7 +378,7 @@ void DrawVectorElement(const std::string id, const char* text, double* value, in
 
 	ImGui::PushID((id + text + "_btn_reset").c_str());
 	if (ImGui::Button(defaultValueStr)) {
-		*value *= defaultValue;
+		*value = defaultValue;
 	}
 	ImGui::PopID();
 	ImGui::SameLine();
@@ -883,10 +883,12 @@ void BuildDeviceSelection(const VRState &state, int &initialSelected, const std:
 		ImGui::PopID();
 	}
 	if (selected != initialSelected) {
+		initialSelected = selected;
+		if (selected == -1) return;
+
 		const auto& device = std::find_if(state.devices.begin(), state.devices.end(), [&](const auto& d) { return d.id == selected; });
 		if (device == state.devices.end()) return;
 
-		initialSelected = selected;
 		standbyDevice.trackingSystem = system;
 		standbyDevice.model = device->model;
 		standbyDevice.serial = device->serial;

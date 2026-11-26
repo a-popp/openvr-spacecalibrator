@@ -1,4 +1,4 @@
-cmake_minimum_required (VERSION 3.10)
+cmake_minimum_required (VERSION 3.24)
 
 set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 
@@ -60,7 +60,6 @@ elseif ("${CMAKE_CXX_COMPILER_ID}" STREQUAL "MSVC" OR "${CMAKE_C_COMPILER_ID}" S
 		# macro arg mismatch
 		/we4002 # too many actual parameters for macro 'identifier'
 		/we4003 # not enough actual parameters for macro 'identifier'
-		/Zc:threadSafeInit- # https://connect.microsoft.com/VisualStudio/feedback/details/1789709/visual-c-2015-runtime-broken-on-windows-server-2003-c-11-magic-statics
 		/MP # multiprocessor compilation
 		/utf-8 # utf-8 source & exec
 		/GF) # eliminate duplicate strings

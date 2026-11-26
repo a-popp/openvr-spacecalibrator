@@ -60,7 +60,7 @@ namespace vr {
 		/* Velocity of the pose in meters/second */
 		double vecVelocity[3];
 
-		/* Acceleration of the pose in meters/second */
+		/* Acceleration of the pose in meters/second^2 */
 		double vecAcceleration[3];
 
 		/* Orientation of the tracker, represented as a quaternion */
@@ -204,7 +204,6 @@ namespace protocol
 			vr::DriverPose_t pose;
 		};
 	private:
-		static const uint32_t SYNC_ACTIVE_POSE_B = 0x80000000;
 		static const uint32_t BUFFERED_SAMPLES = 64 * 1024;
 
 		struct ShmemData {
@@ -218,6 +217,7 @@ namespace protocol
 		uint64_t cursor;
 
 		AugmentedPose lastPose[vr::k_unMaxTrackedDeviceCount] = {0};
+		bool hasPose[vr::k_unMaxTrackedDeviceCount] = {false};
 
 		std::string LastErrorString(DWORD lastError)
 		{
@@ -336,12 +336,14 @@ namespace protocol
 
 		bool GetPose(int index, vr::DriverPose_t& pose, LARGE_INTEGER *pSampleTime = NULL) {
 			ReadNewPoses([this](AugmentedPose const& pose) {
-				if (pose.pose.poseIsValid && pose.pose.result == vr::ETrackingResult::TrackingResult_Running_OK) {
+				if (pose.deviceId >= 0 && pose.deviceId < vr::k_unMaxTrackedDeviceCount
+					&& pose.pose.poseIsValid && pose.pose.result == vr::ETrackingResult::TrackingResult_Running_OK) {
 					this->lastPose[pose.deviceId] = pose;
+					this->hasPose[pose.deviceId] = true;
 				}
 			});
 
-			if (index >= 0 && index < vr::k_unMaxTrackedDeviceCount) {
+			if (index >= 0 && index < vr::k_unMaxTrackedDeviceCount && hasPose[index]) {
 				pose = lastPose[index].pose;
 				if (pSampleTime) *pSampleTime = lastPose[index].sample_time;
 				return true;

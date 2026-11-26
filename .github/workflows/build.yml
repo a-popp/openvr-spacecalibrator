@@ -98,7 +98,7 @@ jobs:
           Add-Type -Namespace Win32 -Name Native -MemberDefinition `
             '[DllImport("kernel32.dll", SetLastError=true)] public static extern System.IntPtr LoadLibraryW([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)] string lpFileName);
              [DllImport("kernel32.dll")] public static extern bool FreeLibrary(System.IntPtr h);'
-          $h = [Win32.Native]::LoadLibraryW("$PWD\bin\driver_01spacecalibrator\bin\win64\driver_01spacecalibrator.dll")
+          $h = [Win32.Native]::LoadLibraryW("$PWD\bin\01spacecalibrator\bin\win64\driver_01spacecalibrator.dll")
           if ($h -eq [IntPtr]::Zero) {
             $err = [System.Runtime.InteropServices.Marshal]::GetLastWin32Error()
             Write-Error "LoadLibrary failed, error $err"
@@ -116,16 +116,18 @@ jobs:
             bin/artifacts/Release/manifest.vrmanifest
             bin/artifacts/Release/icon.png
             bin/artifacts/Release/taskbar_icon.png
+            bin/artifacts/Release/LICENSE
+            bin/artifacts/Release/NOTICE
 
       - name: Upload Driver Artifact
         uses: actions/upload-artifact@v7
         with:
           name: SpaceCalibrator-Driver
           path: |
-            bin/driver_01spacecalibrator/driver.vrdrivermanifest
-            bin/driver_01spacecalibrator/resources/driver.vrresources
-            bin/driver_01spacecalibrator/resources/settings/default.vrsettings
-            bin/driver_01spacecalibrator/bin/win64/driver_01spacecalibrator.dll
+            bin/01spacecalibrator/driver.vrdrivermanifest
+            bin/01spacecalibrator/resources/driver.vrresources
+            bin/01spacecalibrator/resources/settings/default.vrsettings
+            bin/01spacecalibrator/bin/win64/driver_01spacecalibrator.dll
 
       - name: Package Release Artifacts
         if: steps.version_check.outputs.changed == 'true'
@@ -137,9 +139,11 @@ jobs:
           Copy-Item bin/artifacts/Release/manifest.vrmanifest release/overlay/
           Copy-Item bin/artifacts/Release/icon.png release/overlay/
           Copy-Item bin/artifacts/Release/taskbar_icon.png release/overlay/
+          Copy-Item bin/artifacts/Release/LICENSE release/overlay/
+          Copy-Item bin/artifacts/Release/NOTICE release/overlay/
           Compress-Archive -Path release/overlay/* -DestinationPath SpaceCalibrator-Overlay.zip
           # Keep the driver folder itself in the zip so it can be dropped into SteamVR's drivers directory as documented
-          Compress-Archive -Path bin/driver_01spacecalibrator -DestinationPath SpaceCalibrator-Driver.zip
+          Compress-Archive -Path bin/01spacecalibrator -DestinationPath SpaceCalibrator-Driver.zip
 
       - name: Create Tag and Release
         if: steps.version_check.outputs.changed == 'true'

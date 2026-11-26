@@ -2,9 +2,13 @@
 
 #include "Protocol.h"
 
+#include <string>
+#include <utility>
+
 class IPCClient
 {
 public:
+	IPCClient(std::string pipeName = OPENVR_SPACECALIBRATOR_PIPE_NAME) : pipeName(std::move(pipeName)) { }
 	~IPCClient();
 
 	void Connect();
@@ -15,4 +19,5 @@ public:
 
 private:
 	HANDLE pipe = INVALID_HANDLE_VALUE;
+	std::string pipeName;
 };

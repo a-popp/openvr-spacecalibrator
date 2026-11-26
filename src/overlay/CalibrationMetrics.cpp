@@ -20,45 +20,6 @@ namespace Metrics {
 	// true - full calibration, false - static calibration
 	TimeSeries<bool> calibrationApplied;
 
-	// https://stackoverflow.com/a/17827724
-	bool IsBrowsePath(const std::wstring& path)
-	{
-		return (path == L"." || path == L"..");
-	}
-
-	uint64_t CalculateDirSize(const std::wstring& path, uint64_t size = 0)
-	{
-		WIN32_FIND_DATA data;
-		HANDLE sh = NULL;
-		sh = FindFirstFile((path + L"\\*").c_str(), &data);
-
-		if (sh == INVALID_HANDLE_VALUE)
-		{
-			// We should probably return an error, but we don't for the sake of minimising memory allocations
-			return size;
-		}
-
-		do
-		{
-			// skip current and parent
-			if (!IsBrowsePath(data.cFileName))
-			{
-				// if found object is ...
-				if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == FILE_ATTRIBUTE_DIRECTORY)
-					// directory, then search it recursievly
-					size = CalculateDirSize(path + L"\\" + data.cFileName, size);
-				else
-					// otherwise get object size and add it to directory size
-					size += (uint64_t)(data.nFileSizeHigh * (MAXDWORD)+data.nFileSizeLow);
-			}
-
-		} while (FindNextFile(sh, &data)); // do
-
-		FindClose(sh);
-
-		return size;
-	}
-
 	double timestamp() {
 		static long long ts_start = ~0LL;
 		

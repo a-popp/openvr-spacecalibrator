@@ -96,11 +96,11 @@ namespace {
 		target = ctx.devicePoses[ctx.targetID];
 
 		bool ok = true;
-		if (!reference.poseIsValid && reference.result != vr::ETrackingResult::TrackingResult_Running_OK)
+		if (!reference.poseIsValid || reference.result != vr::ETrackingResult::TrackingResult_Running_OK)
 		{
 			CalCtx.Log("Reference device is not tracking\n"); ok = false;
 		}
-		if (!target.poseIsValid && target.result != vr::ETrackingResult::TrackingResult_Running_OK)
+		if (!target.poseIsValid || target.result != vr::ETrackingResult::TrackingResult_Running_OK)
 		{
 			CalCtx.Log("Target device is not tracking\n"); ok = false;
 		}
@@ -180,7 +180,7 @@ void ResetAndDisableOffsets(uint32_t id)
 
 static_assert(vr::k_unTrackedDeviceIndex_Hmd == 0, "HMD index expected to be 0");
 
-void ScanAndApplyProfile(CalibrationContext &ctx)
+void ScanAndApplyProfile(CalibrationContext &ctx, bool continuousLerp = false)
 {
 	std::unique_ptr<char[]> buffer_array(new char [vr::k_unMaxPropertyStringSize]);
 	char* buffer = buffer_array.get();
@@ -284,7 +284,7 @@ void ScanAndApplyProfile(CalibrationContext &ctx)
 			VRRotationQuat(ctx.calibratedRotation),
 			ctx.calibratedScale
 		};
-		req.setDeviceTransform.lerp = CalCtx.state == CalibrationState::Continuous;
+		req.setDeviceTransform.lerp = continuousLerp;
 		req.setDeviceTransform.quash = CalCtx.state == CalibrationState::Continuous && id == CalCtx.targetID && CalCtx.quashTargetInContinuous;
 
 		Driver.SendBlocking(req);
@@ -546,7 +546,7 @@ void CalibrationTick(double time)
 		ctx.validProfile = true;
 		SaveProfile(ctx);
 
-		ScanAndApplyProfile(ctx);
+		ScanAndApplyProfile(ctx, CalCtx.state == CalibrationState::Continuous && lerp);
 
 		CalCtx.hasAppliedCalibrationResult = true;
 

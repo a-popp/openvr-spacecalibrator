@@ -1,4 +1,4 @@
-cmake_minimum_required (VERSION 3.10)
+cmake_minimum_required (VERSION 3.24)
 
 project(SpaceCalibratorTests)
 
@@ -12,7 +12,11 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 add_executable(SpaceCalibratorTests
 	main.cpp
 	stubs.cpp
+	${CMAKE_SOURCE_DIR}/src/driver/IPCServer.cpp
+	${CMAKE_SOURCE_DIR}/src/driver/Logging.cpp
 	${CMAKE_SOURCE_DIR}/src/overlay/CalibrationCalc.cpp
+	${CMAKE_SOURCE_DIR}/src/overlay/Configuration.cpp
+	${CMAKE_SOURCE_DIR}/src/overlay/IPCClient.cpp
 	${CMAKE_SOURCE_DIR}/src/overlay/VRState.cpp)
 
 target_include_directories(SpaceCalibratorTests
