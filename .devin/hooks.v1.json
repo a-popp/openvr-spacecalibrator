@@ -1,0 +1,15 @@
+{
+  "PreToolUse": [
+    {
+      "matcher": "^(write|edit|notebook_edit|exec)$",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "python .devin/hooks/pre_tool_guard.py",
+          "timeout": 10,
+          "fail_closed": true
+        }
+      ]
+    }
+  ]
+}
