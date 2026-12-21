@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "deepwiki": {
+      "url": "https://mcp.deepwiki.com/mcp",
+      "transport": "http"
+    },
+    "github-mcp-server": {
+      "url": "https://api.githubcopilot.com/mcp",
+      "transport": "http",
+      "disabledTools": [
+        "delete_repository"
+      ]
+    }
+  }
+}

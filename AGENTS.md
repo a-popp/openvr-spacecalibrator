@@ -15,6 +15,8 @@ Universal safety rules:
 - Treat hooks and permission rules as guardrails, not proof of security. Use least-privilege credentials and prefer OAuth or project-scoped configuration over static broadly-scoped tokens.
 - Do not claim verification that was not performed. If Unity, Blender, MCP services, tests, or external systems are unavailable, report that directly.
 - Keep generated or managed files synchronized through `E:\Developer\.devin\scripts\generate_workspace_shims.py` and validate drift with `E:\Developer\.devin\scripts\validate_workspace.py`.
+- External-service integrations are project opt-in and registry-driven. The authoritative catalog is `E:\Developer\.devin\workspace\integrations.json`; generated `.devin/mcp_config.json`, exact MCP permissions, `disabledTools`, and `.devin/guard-policy.json` must not be hand-edited.
+- `.devin/mcp_config.json` is committable only because it must remain free of secrets and machine-local paths. `.devin/mcp_config.local.json` is ignored and may contain machine-local launch paths or credentials; never print or commit it.
 
 External repositories under `Git Repositories/external/` are upstream-owned. Their instructions apply only inside those repositories and must not be generalized into owned projects.
 

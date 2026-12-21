@@ -9,6 +9,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 UNITY_DEFAULT_EXTENSIONS = [
@@ -251,12 +252,76 @@ def extract_paths_and_content(payload):
     return paths, content_parts
 
 
+def mcp_tool_parts(tool_name):
+    if not isinstance(tool_name, str) or not tool_name.startswith("mcp__"):
+        return None, None
+    parts = tool_name.split("__", 2)
+    if len(parts) != 3 or not parts[1] or not parts[2]:
+        return None, None
+    return parts[1], parts[2]
+
+
+def nested_tool_names(value):
+    names = []
+    if isinstance(value, str):
+        stripped = value.strip()
+        if stripped.startswith("{"):
+            try:
+                names.extend(nested_tool_names(json.loads(stripped)))
+            except Exception:
+                pass
+    elif isinstance(value, list):
+        for item in value:
+            names.extend(nested_tool_names(item))
+    elif isinstance(value, dict):
+        for key in ("tool", "tool_name", "toolName", "name", "operation"):
+            item = value.get(key)
+            if isinstance(item, str):
+                names.append(item)
+        for item in value.values():
+            if isinstance(item, (dict, list)):
+                names.extend(nested_tool_names(item))
+    return names
+
+
+def check_mcp_payload(tool_name, keys, root):
+    server, operation = mcp_tool_parts(tool_name)
+    if not server:
+        return None
+    policy = load_policy(root)
+    integrations = policy.get("integrations") if isinstance(policy, dict) else None
+    server_policy = integrations.get(server) if isinstance(integrations, dict) else None
+    if not isinstance(server_policy, dict):
+        return None
+    blocked = {str(item).lower() for item in server_policy.get("blockedTools", []) if isinstance(item, str)}
+    if operation.lower() in blocked:
+        return "Blocked MCP operation denied by this project's integration policy."
+    executors = {str(item).lower() for item in server_policy.get("executorTools", []) if isinstance(item, str)}
+    if operation.lower() in executors and blocked:
+        nested = {str(item).lower() for item in nested_tool_names(keys)}
+        if nested & blocked:
+            return "Blocked nested MCP executor operation denied by this project's integration policy."
+    repository_scope = server_policy.get("repositoryScope")
+    if repository_scope and isinstance(keys, dict):
+        owner = keys.get("owner")
+        repo = keys.get("repo") or keys.get("repository")
+        if isinstance(owner, str) and isinstance(repo, str):
+            actual = owner.strip("/") + "/" + repo.strip("/")
+            if actual.lower() != str(repository_scope).lower():
+                return "Blocked MCP operation targeting a repository outside this project's configured scope."
+    return None
+
+
 def check_payload(payload, root=None):
     root = root or project_root()
     tool_name = str(payload.get("tool_name") or payload.get("tool") or "") if isinstance(payload, dict) else ""
     keys = payload.get("tool_input") if isinstance(payload, dict) and isinstance(payload.get("tool_input"), dict) else payload
     paths, content_parts = extract_paths_and_content(payload)
     session_unity_extensions = protected_unity_extensions(root)
+
+    mcp_reason = check_mcp_payload(tool_name, keys, root)
+    if mcp_reason:
+        return mcp_reason
 
     if tool_name in {"write", "edit", "notebook_edit"}:
         for path in paths:
@@ -303,6 +368,33 @@ def self_test(root=None):
     assert check_payload(windows_exec_payload, root) is not None
     benign_exec = {"tool_name": "exec", "tool_input": {"command": "python --version"}}
     assert check_payload(benign_exec, root) is None
+
+    with tempfile.TemporaryDirectory() as tmp:
+        policy_root = Path(tmp)
+        (policy_root / ".devin").mkdir()
+        (policy_root / ".devin" / "guard-policy.json").write_text(json.dumps({
+            "version": 1,
+            "integrations": {
+                "github-mcp-server": {
+                    "blockedTools": ["delete_repository"],
+                    "repositoryScope": "a-popp/example",
+                },
+                "namecheap-connector": {
+                    "blockedTools": ["dns_records_delete"],
+                    "executorTools": ["catalog_execute_sensitive_write"],
+                },
+            },
+        }), encoding="utf-8")
+        delete_repo = {"tool_name": "mcp__github-mcp-server__delete_repository", "tool_input": {"owner": "a-popp", "repo": "example"}}
+        assert check_payload(delete_repo, policy_root) is not None
+        nested_delete = {"tool_name": "mcp__namecheap-connector__catalog_execute_sensitive_write", "tool_input": {"tool": "dns_records_delete", "arguments": {}}}
+        assert check_payload(nested_delete, policy_root) is not None
+        cross_repo = {"tool_name": "mcp__github-mcp-server__push_files", "tool_input": {"owner": "other", "repo": "example"}}
+        assert check_payload(cross_repo, policy_root) is not None
+        scoped_repo = {"tool_name": "mcp__github-mcp-server__push_files", "tool_input": {"owner": "a-popp", "repo": "example"}}
+        assert check_payload(scoped_repo, policy_root) is None
+        benign_read = {"tool_name": "mcp__github-mcp-server__get_file_contents", "tool_input": {"owner": "a-popp", "repo": "example"}}
+        assert check_payload(benign_read, policy_root) is None
     print("guard self-tests passed")
 
 
