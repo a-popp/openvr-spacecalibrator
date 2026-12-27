@@ -1,7 +1,7 @@
 {
   "PreToolUse": [
     {
-      "matcher": "^(write|edit|notebook_edit|exec)$",
+      "matcher": "^(write|edit|apply_patch|notebook_edit|exec|write_to_process)$",
       "hooks": [
         {
           "type": "command",

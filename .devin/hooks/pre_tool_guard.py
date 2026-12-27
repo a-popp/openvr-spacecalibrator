@@ -200,6 +200,14 @@ def extract_extension_paths(command, extensions):
     return results
 
 
+COMMAND_START = (
+    r"(?:^|[;&|\n({`]|\s-exec\s)\s*"
+    r"(?:(?:sudo|xargs|env|time|nohup|do|then|else|\w+=[^\s;&|]*|cmd(?:\.exe)?\s+/[ck]|(?:ba|z)?sh\s+-c|"
+    r"(?:pwsh|powershell)(?:\.exe)?(?:\s+-\w+)*?\s+-c(?:ommand)?)\s+[\"']?)*"
+    r"(?:[^\s\"';&|]*[\\/])?"
+)
+
+
 def destructive_command(command):
     patterns = [
         r"\brm\b[^\r\n]*\s-(?:[^\s]*r)[^\s]*",
@@ -212,8 +220,9 @@ def destructive_command(command):
         r"\bgit\b[^\r\n]*\bclean\b[^\r\n]*(?:-[a-zA-Z]*f|--force)",
         r"\b(?:terraform|tofu)\b[^\r\n]*\bdestroy\b",
         r"\bkubectl\b[^\r\n]*\bdelete\b",
-        r"\b(?:format|diskpart|fdisk|mkfs|dd)\b",
-        r"\bClear-Disk\b|\bRemove-Disk\b|\bInitialize-Disk\b",
+        COMMAND_START + r"(?:format(?:\.com|\.exe)?[\"']?\s+(?:/\S+\s+)*[A-Za-z]:|"
+        r"diskpart(?:\.exe)?(?=\s*$|\s*[;&|<\n)]|\s+/)|fdisk\s+[-/]|mkfs(?:\.\w+)?\s|dd\s[^;&|\r\n]*\bof=)",
+        r"\bClear-Disk\b|\bRemove-Disk\b|\bInitialize-Disk\b|\bFormat-Volume\b",
         r"\brd\b[^\r\n]*/s[^\r\n]*/q|\brd\b[^\r\n]*/q[^\r\n]*/s",
         r"\brm\b[^\r\n]*(?:-rf|-fr)\s+(?:/|[A-Za-z]:[/\\])\s*(?:[;&|]|$)",
     ]
@@ -227,10 +236,22 @@ def command_touches_secret_file(command):
         re.IGNORECASE,
     )
     readers = re.compile(
-        r"\b(?:cat|type|more|less|head|tail|Get-Content|copy|cp|xcopy|robocopy|openssl|ssh|scp)\b",
+        COMMAND_START + r"(?:cat|type|more|less|head|tail|Get-Content|copy|cp|xcopy|robocopy|openssl|ssh|scp)\b",
         re.IGNORECASE,
     )
-    return bool(readers.search(command) and sensitive.search(command))
+    for segment in re.split(r"[;&|\n]", command):
+        reader = readers.search(segment)
+        if reader and sensitive.search(segment[reader.start():]):
+            return True
+    return False
+
+
+def patch_paths_and_content(keys):
+    values = keys.values() if isinstance(keys, dict) else [keys]
+    text = "\n".join(value for value in values if isinstance(value, str)).replace("\r\n", "\n")
+    paths = re.findall(r"(?m)^(?:\*\*\* (?:Add File|Update File|Delete File|Move to):|\+\+\+) (?:b/)?(.+?)\s*$", text)
+    added = "\n".join(line[1:] for line in text.split("\n") if line.startswith("+"))
+    return paths, [added if paths else text]
 
 
 def extract_paths_and_content(payload):
@@ -324,7 +345,10 @@ def check_payload(payload, root=None):
     if mcp_reason:
         return mcp_reason
 
-    if tool_name in {"write", "edit", "notebook_edit"}:
+    if tool_name == "apply_patch":
+        paths, content_parts = patch_paths_and_content(keys)
+
+    if tool_name in {"write", "edit", "notebook_edit", "apply_patch"}:
         for path in paths:
             if is_high_risk_path(path):
                 return "Blocked write to a high-risk secret or machine-local configuration path."
@@ -335,8 +359,13 @@ def check_payload(payload, root=None):
         if scan_secret_content("\n".join(content_parts)):
             return "Blocked content that appears to contain a private key, token, credential, or tokenized endpoint."
 
-    if tool_name == "exec" or isinstance(keys, dict) and isinstance(keys.get("command"), str):
+    if tool_name in {"exec", "write_to_process"} or (
+        tool_name != "apply_patch" and isinstance(keys, dict) and isinstance(keys.get("command"), str)
+    ):
         command = keys.get("command", "") if isinstance(keys, dict) else ""
+        if tool_name == "write_to_process" and isinstance(keys, dict):
+            typed = "".join(str(keys.get(key) or "") for key in ("text_input", "bytes_input"))
+            command = re.sub(r"<(?:CR|LF)>", "\n", typed, flags=re.IGNORECASE)
         if scan_secret_content(command):
             return "Blocked shell command because it appears to embed secret-like material."
         if destructive_command(command):
@@ -369,6 +398,31 @@ def self_test(root=None):
     assert check_payload(windows_exec_payload, root) is not None
     benign_exec = {"tool_name": "exec", "tool_input": {"command": "python --version"}}
     assert check_payload(benign_exec, root) is None
+
+    for command in (
+        "git log --format=%h", "npm run format", "dotnet format", "grep -E 'format|diskpart' notes.txt",
+        "git ls-files | grep -E '\\.env' | head -5", "git rev-parse HEAD && ls .env.example",
+    ):
+        assert check_payload({"tool_name": "exec", "tool_input": {"command": command}}, root) is None, command
+    for command in (
+        "format D: /q", "cmd /c format /q D:", "echo ok && sudo dd if=a of=/dev/sda", "diskpart /s wipe.txt",
+        "Format-Volume -DriveLetter D", "cat .env", "echo hi; Get-Content .env", "bash -c 'cat .env'",
+        "echo $(cat .env)", "Copy-Item .env backup",
+    ):
+        assert check_payload({"tool_name": "exec", "tool_input": {"command": command}}, root) is not None, command
+
+    typed_delete = {"tool_name": "write_to_process", "tool_input": {"shell_id": "a", "text_input": "rm -rf build"}}
+    assert check_payload(typed_delete, root) is not None
+    typed_answer = {"tool_name": "write_to_process", "tool_input": {"shell_id": "a", "bytes_input": "y<CR>"}}
+    assert check_payload(typed_answer, root) is None
+    patches = (
+        ("*** Begin Patch\n*** Add File: .env\n+x=1\n*** End Patch", True),
+        ("*** Begin Patch\n*** Add File: notes.txt\n+ghp_" + "a" * 30 + "\n*** End Patch", True),
+        ("*** Begin Patch\n*** Update File: notes.txt\n-ghp_" + "a" * 30 + "\n+removed\n*** End Patch", False),
+    )
+    for patch, blocked in patches:
+        result = check_payload({"tool_name": "apply_patch", "tool_input": {"input": patch}}, root)
+        assert (result is not None) == blocked, "apply_patch self-test"
 
     with tempfile.TemporaryDirectory() as tmp:
         policy_root = Path(tmp)
@@ -413,9 +467,10 @@ def main():
     try:
         raw = sys.stdin.read()
         payload = json.loads(raw) if raw.strip() else {}
+        reason = check_payload(payload)
     except Exception:
-        return 1
-    reason = check_payload(payload)
+        print("Guard could not evaluate this tool call.", file=sys.stderr)
+        return 2
     if reason:
         emit_block(reason)
     return 0
