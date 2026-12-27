@@ -5,7 +5,11 @@
       "blockedTools": [
         "delete_repository"
       ],
-      "repositoryScope": "a-popp/openvr-spacecalibrator"
+      "repositoryScope": [
+        "a-popp/cats-blender-plugin",
+        "a-popp/openvr-spacecalibrator",
+        "a-popp/poppart-dot-cloud"
+      ]
     }
   }
 }

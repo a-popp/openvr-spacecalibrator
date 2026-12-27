@@ -307,7 +307,8 @@ def check_mcp_payload(tool_name, keys, root):
         repo = keys.get("repo") or keys.get("repository")
         if isinstance(owner, str) and isinstance(repo, str):
             actual = owner.strip("/") + "/" + repo.strip("/")
-            if actual.lower() != str(repository_scope).lower():
+            scopes = repository_scope if isinstance(repository_scope, list) else [repository_scope]
+            if actual.lower() not in {str(item).lower() for item in scopes}:
                 return "Blocked MCP operation targeting a repository outside this project's configured scope."
     return None
 
@@ -393,6 +394,13 @@ def self_test(root=None):
         assert check_payload(cross_repo, policy_root) is not None
         scoped_repo = {"tool_name": "mcp__github-mcp-server__push_files", "tool_input": {"owner": "a-popp", "repo": "example"}}
         assert check_payload(scoped_repo, policy_root) is None
+        (policy_root / ".devin" / "guard-policy.json").write_text(json.dumps({
+            "version": 1,
+            "integrations": {"github-mcp-server": {"repositoryScope": ["a-popp/example", "a-popp/second"]}},
+        }), encoding="utf-8")
+        second_repo = {"tool_name": "mcp__github-mcp-server__push_files", "tool_input": {"owner": "a-popp", "repo": "second"}}
+        assert check_payload(second_repo, policy_root) is None
+        assert check_payload(cross_repo, policy_root) is not None
         benign_read = {"tool_name": "mcp__github-mcp-server__get_file_contents", "tool_input": {"owner": "a-popp", "repo": "example"}}
         assert check_payload(benign_read, policy_root) is None
     print("guard self-tests passed")
